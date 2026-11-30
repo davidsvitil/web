@@ -301,7 +301,6 @@
   /* ---------- views ---------- */
   let cleanup = null;
   let heroFocus = null;           // product id centred on the home conveyor (kept between visits)
-  let heroFilter = 'all';
 
   // Conveyor helpers: stage colours, image and lines for any product
   const DEFAULT_TONE = '#8a8f96';
@@ -309,16 +308,10 @@
   const cutOf = p => heroOf(p.id)?.img || p.cut || p.img[0] || '';
   const scriptOf = p => heroOf(p.id)?.script
     || (p.opt?.type === 'color' ? `${p.opt.values.length} ${t('shades')}` : p.opt?.type === 'size' ? p.opt.values.map(v => v.l).join(' · ') : (subOf(p) ? L(subOf(p)) : L(catOf(p.cat))));
-  const conveyorList = filter => {
-    const subIdx = p => catOf(p.cat).subs.findIndex(s => s.key === p.sub);
-    return P.filter(p => filter === 'all' || p.cat === filter)
-      .map((p, i) => ({ p, i }))
-      .sort((a, b) => CATS.findIndex(c => c.key === a.p.cat) - CATS.findIndex(c => c.key === b.p.cat)
-        || subIdx(a.p) - subIdx(b.p)
-        || (heroOf(b.p.id) ? 1 : 0) - (heroOf(a.p.id) ? 1 : 0)
-        || (!!b.p.stock - !!a.p.stock) || a.i - b.i)
-      .map(x => x.p);
-  };
+  // Home conveyor shows a short bestseller selection (order = order on the page)
+  const BESTSELLERS = ['montana-black-400ml', 'montana-gold-400ml', 'montana-blue-400ml', 'nightglow', 'montana-black-infra-400ml', 'montana-ultra-wide-750ml',
+    'fix15mm', 'montana-cap-set-level-1-6', 'montana-black-400ml-bombing-set', 'montana-sketchliner-set', 'montana-blackbook-a4-krajina', 'montana-mikina-basic-black'];
+  const conveyorList = () => BESTSELLERS.map(id => byId[id]).filter(Boolean);
 
   function viewHome() {
     const count = k => P.filter(p => p.cat === k).length;
@@ -326,10 +319,7 @@
     main.innerHTML = `
       <section class="stage full hero" aria-roledescription="carousel" aria-label="${t('shop')}">
         <div class="hero-top">
-          <div class="chips" id="cvFilters">
-            <button class="chip ${heroFilter === 'all' ? 'on' : ''}" data-f="all">${t('all')} <small>${P.length}</small></button>
-            ${CATS.map(c => `<button class="chip ${heroFilter === c.key ? 'on' : ''}" data-f="${c.key}">${esc(L(c))} <small>${count(c.key)}</small></button>`).join('')}
-          </div>
+          <div class="chips"><a class="chip on" href="#/shop">${t('all')} <small>${P.length}</small></a>${CATS.map(c => `<a class="chip" href="#/shop/${c.key}">${esc(L(c))} <small>${count(c.key)}</small></a>`).join('')}</div>
           <div class="counter" id="counter"></div>
         </div>
         <div class="ghost-word" id="ghost" aria-hidden="true"></div>
@@ -394,12 +384,11 @@
     };
 
     function build(keepId) {
-      list = conveyorList(heroFilter);
+      list = conveyorList();
       cv.innerHTML = list.map((p, i) => `<div class="cv-item ${p.cut || heroOf(p.id) ? '' : 'box'}" data-i="${i}" role="group" aria-label="${esc(pName(p))}"><img alt="${esc(pName(p))}" draggable="false"></div>`).join('');
       els = $$('.cv-item', cv);
       const k = Math.max(0, list.findIndex(p => p.id === keepId));
       pos = target = k; cur = -1;
-      $$('#cvFilters .chip').forEach(b => b.classList.toggle('on', b.dataset.f === heroFilter));
       render(true);
     }
 
@@ -456,9 +445,9 @@
     const go = v => { target = clamp(v); kick(); };
     const snapSoon = (ms = 140) => { clearTimeout(snapT); snapT = setTimeout(() => go(Math.round(target)), ms); };
 
-    // wheel: like patike, while the page is at the top; at the ends the page scrolls on
+    // wheel moves the row only while the cursor is over the products; elsewhere (and at the ends) the page scrolls
     const onWheel = e => {
-      if (window.scrollY > 4 || e.ctrlKey) return;
+      if (e.ctrlKey) return;
       const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
       const dy = e.deltaY * lines, dx = e.deltaX * lines;
       const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
@@ -467,7 +456,7 @@
       target = clamp(target + delta / 110);
       kick(); snapSoon();
     };
-    cv.parentElement.addEventListener('wheel', onWheel, { passive: false });
+    cv.addEventListener('wheel', onWheel, { passive: false });
 
     // drag / swipe (horizontal); vertical swipes keep scrolling the page on touch
     let drag = null;
@@ -500,11 +489,6 @@
 
     $('#prev').onclick = () => go(Math.round(target) - 1);
     $('#next').onclick = () => go(Math.round(target) + 1);
-    $('#cvFilters').addEventListener('click', e => {
-      const b = e.target.closest('[data-f]'); if (!b) return;
-      heroFilter = b.dataset.f; build(heroFocus);
-      cv.classList.remove('enter'); void cv.offsetWidth; cv.classList.add('enter');
-    });
     $('#scrollHint').onclick = () => $('#afterHero').scrollIntoView({ behavior: 'smooth' });
     const onKey = e => {
       if (e.target.closest('input,textarea,select') || window.scrollY > 200) return;
@@ -516,7 +500,7 @@
     const ro = new ResizeObserver(onResize); ro.observe(cv);
 
     measure();
-    build(heroFocus || HEROES[0]?.id);
+    build(heroFocus || BESTSELLERS[0]);
     cv.classList.add('enter');
     return () => {
       cancelAnimationFrame(raf); clearTimeout(snapT);
