@@ -30,7 +30,7 @@ window.MC_I18N = {
     brand: 'Značka', category: 'Kategorie', price: 'Cena', shipping: 'Doprava', shippingVal: 'Zdarma nad {amount}, osobní odběr Praha 13',
     variants: 'Varianty', safety: 'Bezpečnostní list ke stažení', video: 'Video k produktu na původním webu', related: 'Mohlo by se hodit', fromLine: 'Z této', line: 'řady',
     noEn: '', motto: 'Od umělců scény pro umělce scény.', pickupChip: 'Osobní odběr Praha', vat: 'vč. DPH',
-    notFound: 'Tady už někdo přestříkal…', home: 'Domů', stockLeft: 'Skladem {n} ks', lastPieces: 'Poslední kusy',
+    notFound: 'Tady už někdo přestříkal…', scrollDown: 'Dolů', home: 'Domů', stockLeft: 'Skladem {n} ks', lastPieces: 'Poslední kusy',
   },
   en: {
     skip: 'Skip to content', cart: 'Cart', menu: 'Menu', shop: 'Shop', about: 'About', contact: 'Contact',
@@ -62,6 +62,6 @@ window.MC_I18N = {
     brand: 'Brand', category: 'Category', price: 'Price', shipping: 'Shipping', shippingVal: 'Free over {amount}, pickup in Prague 13',
     variants: 'Variants', safety: 'Safety data sheet', video: 'Product video on the original site', related: 'You might also need', fromLine: 'From this', line: 'line',
     noEn: 'English description coming soon.', motto: 'By artists of the scene, for artists of the scene.', pickupChip: 'Pickup in Prague', vat: 'incl. VAT',
-    notFound: 'Someone already painted over this…', home: 'Home', stockLeft: '{n} in stock', lastPieces: 'Last pieces',
+    notFound: 'Someone already painted over this…', scrollDown: 'Scroll', home: 'Home', stockLeft: '{n} in stock', lastPieces: 'Last pieces',
   },
 };
