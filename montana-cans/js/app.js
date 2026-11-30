@@ -81,7 +81,6 @@
     root.style.setProperty('--c2', b);
     $('meta[name="theme-color"]').setAttribute('content', b);
   }
-  const colorsFor = p => heroOf(p.id)?.grad || [CAT_STYLE[p.cat]?.a || '#ff6a1a', CAT_STYLE[p.cat]?.b || '#2a0e02'];
   const darken = (hex, f = .2) => {
     const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16);
     return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(x => Math.round(x * f).toString(16).padStart(2, '0')).join('');
@@ -301,22 +300,40 @@
 
   /* ---------- views ---------- */
   let cleanup = null;
-  let heroIndex = 0;
+  let heroFocus = null;           // product id centred on the home conveyor (kept between visits)
+  let heroFilter = 'all';
+
+  // Conveyor helpers: stage colours, image and lines for any product
+  const DEFAULT_TONE = '#8a8f96';
+  const toneOf = p => heroOf(p.id)?.grad || (p.tone && p.tone[0] !== DEFAULT_TONE ? p.tone : [CAT_STYLE[p.cat]?.a || '#ff6a1a', CAT_STYLE[p.cat]?.b || '#2a0e02']);
+  const cutOf = p => heroOf(p.id)?.img || p.cut || p.img[0] || '';
+  const scriptOf = p => heroOf(p.id)?.script
+    || (p.opt?.type === 'color' ? `${p.opt.values.length} ${t('shades')}` : p.opt?.type === 'size' ? p.opt.values.map(v => v.l).join(' · ') : (subOf(p) ? L(subOf(p)) : L(catOf(p.cat))));
+  const conveyorList = filter => {
+    const subIdx = p => catOf(p.cat).subs.findIndex(s => s.key === p.sub);
+    return P.filter(p => filter === 'all' || p.cat === filter)
+      .map((p, i) => ({ p, i }))
+      .sort((a, b) => CATS.findIndex(c => c.key === a.p.cat) - CATS.findIndex(c => c.key === b.p.cat)
+        || subIdx(a.p) - subIdx(b.p)
+        || (heroOf(b.p.id) ? 1 : 0) - (heroOf(a.p.id) ? 1 : 0)
+        || (!!b.p.stock - !!a.p.stock) || a.i - b.i)
+      .map(x => x.p);
+  };
 
   function viewHome() {
-    let cur = heroIndex;
     const count = k => P.filter(p => p.cat === k).length;
     const featured = FEATURED.map(id => byId[id]).filter(Boolean);
     main.innerHTML = `
-      <section class="stage full hero" aria-roledescription="carousel">
+      <section class="stage full hero" aria-roledescription="carousel" aria-label="${t('shop')}">
         <div class="hero-top">
-          <div class="chips"><a class="chip on" href="#/shop">${t('all')} <small>${P.length}</small></a>${CATS.map(c => `<a class="chip" href="#/shop/${c.key}">${esc(L(c))} <small>${count(c.key)}</small></a>`).join('')}</div>
+          <div class="chips" id="cvFilters">
+            <button class="chip ${heroFilter === 'all' ? 'on' : ''}" data-f="all">${t('all')} <small>${P.length}</small></button>
+            ${CATS.map(c => `<button class="chip ${heroFilter === c.key ? 'on' : ''}" data-f="${c.key}">${esc(L(c))} <small>${count(c.key)}</small></button>`).join('')}
+          </div>
           <div class="counter" id="counter"></div>
         </div>
         <div class="ghost-word" id="ghost" aria-hidden="true"></div>
-        <div class="track" id="track">
-          ${HEROES.map((h, i) => `<div class="slide" data-i="${i}"><img src="${h.img}" alt="${esc(pName(byId[h.id]))}" ${i > 2 ? 'loading="lazy"' : ''}></div>`).join('')}
-        </div>
+        <div class="cv" id="cv"></div>
         <div class="hero-foot">
           <div id="heroText" aria-live="polite"></div>
           <div class="hero-ctrl">
@@ -325,9 +342,10 @@
             <a class="btn" id="discover" href="#/shop">${t('discover')} ›</a>
           </div>
         </div>
+        <button class="scroll-hint" id="scrollHint" aria-label="${t('scrollDown')}"><span>${t('scrollDown')}</span><i></i></button>
       </section>
       ${ticker()}
-      <section class="stage plain"><div class="stage-inner" style="padding-top:var(--pad)">
+      <section class="stage plain" id="afterHero"><div class="stage-inner" style="padding-top:var(--pad)">
         <div class="sec-head"><div><span class="eyebrow">${t('categories')}</span><h2>${t('pickWeapon')} <span class="script">${t('weapon')}</span></h2></div><a class="btn ghost" href="#/shop">${t('wholeRange')} ›</a></div>
         <div class="cats">
           ${CATS.map((c, i) => { const s = CAT_STYLE[c.key] || {}; return `<a class="cat ${i === 0 || i === CATS.length - 1 ? 'big' : ''}" href="#/shop/${c.key}" style="--a:${s.a};--b:${s.b}">
@@ -355,53 +373,156 @@
       </section>
       ${footer()}`;
 
-    const track = $('#track'), slides = $$('.slide', track);
-    function layout() {
-      const w = track.clientWidth;
-      const step = w < 600 ? w * 0.36 : Math.min(w * 0.24, 340);
-      const n = HEROES.length;
-      slides.forEach((s, i) => {
-        let d = i - cur;
-        if (d > n / 2) d -= n;
-        if (d < -n / 2) d += n;
-        const ad = Math.abs(d);
-        s.style.setProperty('--off', d === 0 ? 0 : Math.sign(d) * (step * (ad === 1 ? 1 : ad === 2 ? 1.75 : 2.4)));
-        s.style.setProperty('--s', ad === 0 ? 1 : ad === 1 ? .62 : ad === 2 ? .46 : .3);
-        s.style.setProperty('--o', ad > 2 ? 0 : ad === 2 ? .7 : 1);
-        s.style.zIndex = 10 - ad;
-        s.classList.toggle('is-center', d === 0);
-        s.setAttribute('aria-hidden', d !== 0);
-      });
+    /* ---- conveyor: every product in one row, magnified around the centre (patike-style) ---- */
+    const cv = $('#cv'), ghost = $('#ghost');
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let list = [], els = [], pos = 0, target = 0, cur = -1, raf = 0, last = 0, snapT = 0;
+    let S = 400, slotW = 240, X = [];                 // centre height, slot width, distance→x table
+    const FAR = .34, SIG = 1.25, STEP = .05, MAXD = 60;
+    const scaleAt = d => FAR + (1 - FAR) * Math.exp(-d * d / SIG);
+
+    function measure() {
+      const w = cv.clientWidth, h = cv.clientHeight;
+      S = Math.max(200, Math.min(h * .9, w < 700 ? w * .78 : w * .32, 470));
+      slotW = S * (w < 700 ? .52 : .6);
+      X = [0];                                         // integrate spacing so items never overlap
+      for (let d = STEP; d <= MAXD + STEP; d += STEP) X.push(X[X.length - 1] + slotW * 1.06 * scaleAt(d - STEP / 2) * STEP);
     }
-    function show(i) {
-      cur = heroIndex = (i + HEROES.length) % HEROES.length;
-      const h = HEROES[cur], p = byId[h.id], sub = subOf(p);
-      setColors(...h.grad);
-      layout();
-      const g = $('#ghost'); g.classList.add('swap');
-      setTimeout(() => { g.textContent = h.word; g.classList.remove('swap'); }, 200);
-      $('#counter').textContent = `${pad(cur + 1)} / ${pad(HEROES.length)}`;
-      $('#heroText').innerHTML = `<div class="fade-up"><span class="eyebrow" style="color:var(--ink-2)">${esc(L(catOf(p.cat)))}${sub ? ' · ' + esc(L(sub)) : ''}${p.opt?.type === 'color' ? ` · ${p.opt.values.length} ${t('shades')}` : ''}</span>
-        <h1 class="hero-title">${esc(disp(pName(p)))}</h1><span class="hero-script script">${esc(h.script)}</span>
-        <div class="hero-price">${p.from ? t('from') + ' ' : ''}<b>${money(p.czk, p.eur)}</b></div></div>`;
+    const xAt = d => {
+      const a = Math.min(Math.abs(d), MAXD) / STEP, i = Math.floor(a), f = a - i;
+      return Math.sign(d) * (X[i] + (X[Math.min(i + 1, X.length - 1)] - X[i]) * f);
+    };
+
+    function build(keepId) {
+      list = conveyorList(heroFilter);
+      cv.innerHTML = list.map((p, i) => `<div class="cv-item ${p.cut || heroOf(p.id) ? '' : 'box'}" data-i="${i}" role="group" aria-label="${esc(pName(p))}"><img alt="${esc(pName(p))}" draggable="false"></div>`).join('');
+      els = $$('.cv-item', cv);
+      const k = Math.max(0, list.findIndex(p => p.id === keepId));
+      pos = target = k; cur = -1;
+      $$('#cvFilters .chip').forEach(b => b.classList.toggle('on', b.dataset.f === heroFilter));
+      render(true);
+    }
+
+    function focus(i) {
+      const p = list[i]; if (!p) return;
+      heroFocus = p.id;
+      setColors(...toneOf(p));
+      const w = L(p.word) || 'MONTANA';
+      ghost.classList.add('swap');
+      clearTimeout(ghost._t);
+      ghost._t = setTimeout(() => {
+        ghost.textContent = w;
+        ghost.style.fontSize = w.length > 7 ? `min(${(150 / w.length).toFixed(1)}vw, 300px)` : '';
+        ghost.classList.remove('swap');
+      }, 120);
+      const n = list.length, padN = n > 99 ? 3 : 2;
+      $('#counter').textContent = `${String(i + 1).padStart(padN, '0')} / ${String(n).padStart(padN, '0')}`;
+      const sub = subOf(p);
+      $('#heroText').innerHTML = `<span class="eyebrow" style="color:var(--ink-2)">${esc(L(catOf(p.cat)))}${sub ? ' · ' + esc(L(sub)) : ''}</span>
+        <h1 class="hero-title">${esc(disp(pName(p)))}</h1><span class="hero-script script">${esc(scriptOf(p))}</span>
+        <div class="hero-price">${p.czk ? `${p.from ? t('from') + ' ' : ''}<b>${money(p.czk, p.eur)}</b>` : ''}${p.stock ? '' : ` · ${t('soldOut')}`}</div>`;
       $('#discover').href = `#/p/${p.id}`;
     }
-    $('#prev').onclick = () => show(cur - 1);
-    $('#next').onclick = () => show(cur + 1);
-    track.addEventListener('click', e => {
-      const s = e.target.closest('.slide'); if (!s) return;
-      const i = +s.dataset.i;
-      if (i === cur) location.hash = `#/p/${HEROES[i].id}`; else show(i);
+
+    function render(force) {
+      const half = cv.clientWidth / 2 + slotW;
+      els.forEach((el, i) => {
+        const d = i - pos, ad = Math.abs(d);
+        const x = xAt(d);
+        if (Math.abs(x) > half + slotW) { if (el._v) { el.style.visibility = 'hidden'; el._v = false; } return; }
+        if (!el._v) { el.style.visibility = 'visible'; el._v = true; }
+        const img = el.firstChild;
+        if (!img.getAttribute('src')) img.src = cutOf(list[i]);
+        const s = scaleAt(d);
+        el.style.width = slotW + 'px'; el.style.height = S + 'px';
+        el.style.transform = `translate(-50%, -50%) translateX(${x.toFixed(1)}px) scale(${s.toFixed(4)})`;
+        el.style.zIndex = 1000 - Math.round(ad * 10);
+        el.classList.toggle('near', ad < 2.5);
+      });
+      const k = Math.round(pos);
+      if (k !== cur || force) { cur = Math.max(0, Math.min(list.length - 1, k)); focus(cur); }
+    }
+
+    function tick(now) {
+      const dt = Math.min(64, now - (last || now)); last = now;
+      const k = reduce ? 1 : 1 - Math.pow(.84, dt / 16.7);
+      pos += (target - pos) * k;
+      if (Math.abs(target - pos) < .0015) pos = target;
+      render();
+      raf = pos === target ? 0 : requestAnimationFrame(tick);
+    }
+    const kick = () => { if (!raf) { last = 0; raf = requestAnimationFrame(tick); } };
+    const clamp = v => Math.max(0, Math.min(list.length - 1, v));
+    const go = v => { target = clamp(v); kick(); };
+    const snapSoon = (ms = 140) => { clearTimeout(snapT); snapT = setTimeout(() => go(Math.round(target)), ms); };
+
+    // wheel: like patike, while the page is at the top; at the ends the page scrolls on
+    const onWheel = e => {
+      if (window.scrollY > 4 || e.ctrlKey) return;
+      const lines = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+      const dy = e.deltaY * lines, dx = e.deltaX * lines;
+      const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+      if ((delta > 0 && target >= list.length - 1) || (delta < 0 && target <= 0)) return;
+      e.preventDefault();
+      target = clamp(target + delta / 110);
+      kick(); snapSoon();
+    };
+    cv.parentElement.addEventListener('wheel', onWheel, { passive: false });
+
+    // drag / swipe (horizontal); vertical swipes keep scrolling the page on touch
+    let drag = null;
+    cv.addEventListener('pointerdown', e => {
+      drag = { x: e.clientX, y: e.clientY, t0: target, moved: false, lx: e.clientX, lt: performance.now(), v: 0, id: e.pointerId };
     });
-    let sx = null;
-    track.addEventListener('pointerdown', e => { sx = e.clientX; });
-    track.addEventListener('pointerup', e => { if (sx !== null && Math.abs(e.clientX - sx) > 40) show(cur + (e.clientX < sx ? 1 : -1)); sx = null; });
-    const onKey = e => { if (e.target.closest('input,textarea,select')) return; if (e.key === 'ArrowRight') show(cur + 1); if (e.key === 'ArrowLeft') show(cur - 1); };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    function onMove(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      if (!drag.moved && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(e.clientY - drag.y)) { drag.moved = true; cv.setPointerCapture?.(drag.id); cv.classList.add('dragging'); }
+      if (!drag.moved) return;
+      const now = performance.now();
+      drag.v = (e.clientX - drag.lx) / Math.max(1, now - drag.lt); drag.lx = e.clientX; drag.lt = now;
+      target = clamp(drag.t0 - dx / (slotW * .9)); kick();
+    }
+    function onUp(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      const d = drag; drag = null; cv.classList.remove('dragging');
+      if (d.moved) { go(Math.round(target - d.v * 6)); cv._noClick = true; setTimeout(() => { cv._noClick = false; }, 50); }
+    }
+    cv.addEventListener('click', e => {
+      if (cv._noClick) return;
+      const it = e.target.closest('.cv-item'); if (!it) return;
+      const i = +it.dataset.i;
+      if (i === Math.round(pos)) location.hash = `#/p/${list[i].id}`; else go(i);
+    });
+
+    $('#prev').onclick = () => go(Math.round(target) - 1);
+    $('#next').onclick = () => go(Math.round(target) + 1);
+    $('#cvFilters').addEventListener('click', e => {
+      const b = e.target.closest('[data-f]'); if (!b) return;
+      heroFilter = b.dataset.f; build(heroFocus);
+      cv.classList.remove('enter'); void cv.offsetWidth; cv.classList.add('enter');
+    });
+    $('#scrollHint').onclick = () => $('#afterHero').scrollIntoView({ behavior: 'smooth' });
+    const onKey = e => {
+      if (e.target.closest('input,textarea,select') || window.scrollY > 200) return;
+      if (e.key === 'ArrowRight') go(Math.round(target) + 1);
+      if (e.key === 'ArrowLeft') go(Math.round(target) - 1);
+    };
+    const onResize = () => { measure(); render(true); };
     window.addEventListener('keydown', onKey);
-    window.addEventListener('resize', layout);
-    show(cur);
-    $('#ghost').textContent = HEROES[cur].word;
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('resize', layout); };
+    const ro = new ResizeObserver(onResize); ro.observe(cv);
+
+    measure();
+    build(heroFocus || HEROES[0]?.id);
+    cv.classList.add('enter');
+    return () => {
+      cancelAnimationFrame(raf); clearTimeout(snapT);
+      window.removeEventListener('keydown', onKey); ro.disconnect();
+      window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp);
+    };
   }
 
   const shopState = { q: '', sort: 'rec', stock: false, shown: PAGE, key: '' };
@@ -458,7 +579,8 @@
     const p = byId[id];
     if (!p) return viewNotFound();
     const hero = heroOf(p.id);
-    setColors(...colorsFor(p));
+    const cut = hero ? hero.img : p.cut;
+    setColors(...toneOf(p));
     const c = catOf(p.cat), sub = subOf(p);
     const sib = P.filter(x => x.cat === p.cat && (!p.sub || x.sub === p.sub));
     const k = sib.indexOf(p);
@@ -469,7 +591,7 @@
     const optFor = v => p.opt.values.find(o => o.id === v.o);
     const desc = L(p.desc) || p.desc.cs;
     const shortTxt = (L(p.short) || p.short.cs).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    const thumbs = (hero ? [{ src: hero.img, hero: 1 }] : []).concat(p.img.map(src => ({ src })));
+    const thumbs = (cut ? [{ src: cut, hero: 1 }] : []).concat(p.img.map(src => ({ src })));
 
     const picker = !p.opt ? '' : isColor ? `
       <div class="picker">
@@ -515,7 +637,7 @@
           </div>
         </div>
         <div class="pd-media">
-          <img id="mainImg" ${hero ? '' : 'class="boxed"'} src="${thumbs[0]?.src || ''}" alt="${esc(pName(p))}">
+          <img id="mainImg" ${cut ? '' : 'class="boxed"'} src="${thumbs[0]?.src || ''}" alt="${esc(pName(p))}">
           ${thumbs.length > 1 ? `<div class="thumbs">${thumbs.map((th, i) => `<button class="thumb ${i === 0 ? 'on' : ''}" data-img="${th.src}" ${th.hero ? 'data-hero="1"' : ''} aria-label="${i + 1}"><img src="${th.src}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
         </div>
         <div class="pd-buy">
